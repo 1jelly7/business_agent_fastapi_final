@@ -47,8 +47,6 @@ const customInstruction = document.getElementById("customInstruction");
 const temperature = document.getElementById("temperature");
 // Top_p 실습 입력 요소를 가져옵니다.
 const topP = document.getElementById("topP");
-// 실제 요청에 사용된 프롬프트 설정을 표시할 요소를 가져옵니다.
-const promptSettings = document.getElementById("promptSettings");
 
 // 선택한 프리셋의 기본 System Prompt와 수행 지시문을 입력 요소에 적용합니다.
 function applySelectedPreset() {
@@ -104,8 +102,6 @@ button.addEventListener("click", async () => {
     route.textContent = "-";
     // 이전 실행 추적을 초기화합니다.
     trace.textContent = "-";
-    // 새 요청이 시작될 때 이전 요청의 프롬프트 설정 표시를 초기화합니다.
-    promptSettings.textContent = "-";
 
     try {
         // FastAPI 통합 채팅 엔드포인트에 JSON POST 요청을 전송합니다.
@@ -140,11 +136,6 @@ button.addEventListener("click", async () => {
         route.textContent = `${data.route || "-"} → ${data.target_agent || "-"}`;
         // 단계별 실행 추적을 줄바꿈 문자열로 변환해 표시합니다.
         trace.textContent = (data.trace || []).map((item) => `[${item.stage}] ${item.detail}`).join("\n") || "-";
-        // 응답이 반영한 프롬프트 유형 및 샘플링 값을 화면에 표시합니다.
-        promptSettings.textContent =
-            `${data.prompt_type || promptType.value} / ` +
-            `Temperature=${data.temperature ?? temperatureValue} / ` +
-            `Top_p=${data.top_p ?? topPValue}`;
     } catch (error) {
         // 네트워크 또는 서버 오류 메시지를 답변 영역에 표시합니다.
         answer.textContent = `오류: ${error.message}`;

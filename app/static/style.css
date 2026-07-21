@@ -6,9 +6,3 @@ textarea#customInstruction {
     min-height: 110px;
     resize: vertical;
 }
-
-/* 프롬프트 설정 표시값을 결과 화면에서 구분해 보여 줍니다. */
-#promptSettings {
-    color: #1f4f8c;
-    font-weight: 700;
-}
