@@ -159,17 +159,37 @@ def format_facts(facts: dict) -> str:
     )
 
 
-def write_report(facts: dict) -> str:
+def write_report(
+        facts: dict,
+        system_prompt: str = "",
+        custom_instruction: str = "",
+        temperature: float = 0.3,
+        top_p: float = 1.0,
+        prompt_type: str = "basic",
+) -> str:
     """확정 facts만 근거로 OpenAI 또는 Gemini가 한국어 보고서를 작성합니다."""
     # 현재 사용자가 선택한 공급자와 temperature 0.3으로 LangChain 모델을 생성합니다.
-    llm = get_chat(provider=get_provider(), temperature=0.3)
+    llm = get_chat(
+        provider=get_provider(),
+        temperature=temperature,
+        top_p=top_p,
+    )
+    # JSON 프리셋일 때 보고서 대신 유효한 JSON 객체만 반환하도록 제한합니다.
+    json_instruction = (
+        "\n마크다운과 설명 없이 유효한 JSON 객체만 반환하라."
+        if prompt_type == "json"
+        else ""
+    )
     # 숫자는 새로 계산하거나 만들지 못하게 하고 보고서 구조를 명확히 제한합니다.
     prompt = (
+        f"[사용자 System Prompt]\n{system_prompt.strip()}\n\n"
+        f"[사용자 수행 지시문]\n{custom_instruction.strip()}\n\n"
         "너는 온라인 쇼핑몰 경영기획 담당자다. 아래 [확정 수치]만 근거로 "
         "경영진용 한국어 월간 매출 보고서를 마크다운으로 작성하라. "
         "주어진 숫자를 변경하거나 새로운 수치를 계산·추측·창작하지 마라. "
         "원인에 대한 단정 대신 데이터에서 관찰되는 추세라고 표현하라. "
         "반드시 '## 총평', '## 카테고리 분석', '## 다음 달 제언' 세 섹션을 포함하라.\n\n"
+        f"{json_instruction}\n\n"
         f"[확정 수치]\n{format_facts(facts)}"
     )
     # 모델에 프롬프트를 전달하고 응답 객체를 받습니다.
@@ -201,11 +221,25 @@ def make_fallback_report(facts: dict, reason: str = "") -> str:
     return body
 
 
-def write_report_with_fallback(facts: dict) -> str:
+def write_report_with_fallback(
+        facts: dict,
+        system_prompt: str = "",
+        custom_instruction: str = "",
+        temperature: float = 0.3,
+        top_p: float = 1.0,
+        prompt_type: str = "basic",
+) -> str:
     """LLM 보고서 생성을 시도하고 실패하면 코드 기반 보고서로 대체합니다."""
     try:
         # 우선 선택한 OpenAI 또는 Gemini 모델로 자연어 보고서를 만듭니다.
-        return write_report(facts)
+        return write_report(
+            facts,
+            system_prompt=system_prompt,
+            custom_instruction=custom_instruction,
+            temperature=temperature,
+            top_p=top_p,
+            prompt_type=prompt_type,
+        )
     except Exception as error:
         # API 키, 네트워크, 할당량 문제로 실패해도 앱이 종료되지 않도록 폴백합니다.
         return make_fallback_report(facts, f"{type(error).__name__}: {error}")

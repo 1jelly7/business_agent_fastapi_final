@@ -46,16 +46,32 @@ def get_genai_client():
 
 
 # ---------- LangChain Chat 모델 (현업용) ----------
-def get_chat(provider: str = "gemini", temperature: float = 0.0):
+def get_chat(provider: str = "gemini", temperature: float = 0.0, top_p: float = 1.0):
     """LangChain ChatModel 반환. provider: 'gemini'(기본) | 'openai'."""
+
+    # 모델 생성 파라미터 범위를 서버에서도 방어적으로 검증합니다.
+    if not 0.0 <= temperature <= 2.0:
+        raise ValueError("temperature는 0.0 이상 2.0 이하여야 합니다.")
+    # 샘플링 확률 범위를 서버에서도 방어적으로 검증합니다.
+    if not 0.0 < top_p <= 1.0:
+        raise ValueError("top_p는 0.0 초과 1.0 이하여야 합니다.")
+
     if provider == "gemini":
         require_key("GOOGLE_API_KEY")
         from langchain_google_genai import ChatGoogleGenerativeAI
-        return ChatGoogleGenerativeAI(model=GEMINI_MODEL, temperature=temperature)
+        return ChatGoogleGenerativeAI(
+            model=GEMINI_MODEL,
+            temperature=temperature,
+            top_p=top_p,
+        )
     elif provider == "openai":
         require_key("OPENAI_API_KEY")
         from langchain_openai import ChatOpenAI
-        return ChatOpenAI(model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"), temperature=temperature)
+        return ChatOpenAI(
+            model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            temperature=temperature,
+            top_p=top_p,
+        )
     raise ValueError(f"알 수 없는 provider: {provider}")
 
 

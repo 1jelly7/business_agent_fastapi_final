@@ -38,9 +38,28 @@ def chat(request: ChatRequest) -> dict[str, object]:
     """LangGraph가 적절한 실행 경로를 선택해 최종 답변을 생성합니다."""
     try:
         # 요청 정보를 초기 상태로 전달해 그래프를 실행합니다.
-        result = workflow.invoke({"message": request.message, "provider": request.provider, "thread_id": request.thread_id, "trace": []})
+        result = workflow.invoke({
+            "message": request.message,
+            "provider": request.provider,
+            "thread_id": request.thread_id,
+            "prompt_type": request.prompt_type,
+            "system_prompt": request.system_prompt,
+            "custom_instruction": request.custom_instruction,
+            "temperature": request.temperature,
+            "top_p": request.top_p,
+            "trace": [],
+        })
         # 프론트엔드가 필요한 핵심 필드를 구조화해 반환합니다.
-        return {"answer": result.get("answer", ""), "route": result.get("route"), "target_agent": result.get("target_agent"), "sources": result.get("sources", []), "trace": result.get("trace", [])}
+        return {
+            "answer": result.get("answer", ""),
+            "route": result.get("route"),
+            "target_agent": result.get("target_agent"),
+            "sources": result.get("sources", []),
+            "trace": result.get("trace", []),
+            "prompt_type": result.get("prompt_type"),
+            "temperature": result.get("temperature"),
+            "top_p": result.get("top_p"),
+        }
     except Exception as error:
         # 내부 예외를 500 오류와 사람이 읽을 수 있는 메시지로 변환합니다.
         raise HTTPException(status_code=500, detail=f"{type(error).__name__}: {error}") from error

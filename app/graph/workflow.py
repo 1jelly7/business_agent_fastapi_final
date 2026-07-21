@@ -32,6 +32,17 @@ class WorkflowState(TypedDict, total=False):
     answer: str
     sources: list[dict[str, object]]
     trace: list[dict[str, str]]
+    # 선택한 UI 프리셋을 모든 실행 노드가 공유하도록 상태에 보관합니다.
+    prompt_type: str
+    # 사용자 편집 System Prompt를 모든 LLM 경로에 전달합니다.
+    system_prompt: str
+    # 사용자 편집 수행 지시문을 모든 LLM 경로에 전달합니다.
+    custom_instruction: str
+    # Temperature 비교 실습값을 모든 LLM 경로에 전달합니다.
+    temperature: float
+    # Top_p 비교 실습값을 모든 LLM 경로에 전달합니다.
+    top_p: float
+
 
 
 def _trace(state: WorkflowState, stage: str, detail: str) -> list[dict[str, str]]:
@@ -68,8 +79,22 @@ def classify_node(state: WorkflowState) -> WorkflowState:
     # 여러 데이터와 도구 판단이 필요한 일반 질문은 ReAct로 보냅니다.
     else:
         route, target = "react", "react-agent"
+
+    # 선택 프리셋과 샘플링 값을 실행 추적에 기록해 결과를 비교합니다.
+    detail = (
+        f"route={route}, target={target}, "
+        f"prompt_type={state.get('prompt_type', 'basic')}, "
+        f"temperature={state.get('temperature', 0.2)}, "
+        f"top_p={state.get('top_p', 1.0)}"
+    )
+
     # 선택된 경로와 추적 정보를 상태에 추가합니다.
-    return {**state, "route": route, "target_agent": target, "trace": _trace(state, "LangGraph", f"route={route}, target={target}")}
+    return {
+        **state,
+        "route": route,
+        "target_agent": target,
+        "trace": _trace(state, "LangGraph", detail),
+    }
 
 
 def rag_node(state: WorkflowState) -> WorkflowState:
@@ -77,21 +102,69 @@ def rag_node(state: WorkflowState) -> WorkflowState:
     # 질문과 유사한 문서 근거를 검색합니다.
     rag = search_knowledge(state["message"], state["provider"])
     # 공급자별 채팅 모델을 생성합니다.
-    llm = get_chat(provider=state["provider"], temperature=0.1)
+    llm = get_chat(
+        provider=state["provider"],
+        temperature=state.get("temperature", 0.2),
+        top_p=state.get("top_p", 1.0),
+    )
+    # 사용자가 선택하거나 편집한 System Prompt를 RAG 규칙 앞에 병합합니다.
+    system_prompt = state.get("system_prompt", "").strip()
+    # 사용자 수행 지시문을 원 질문과 분리해 명시적으로 전달합니다.
+    custom_instruction = state.get("custom_instruction", "").strip()
+    # JSON 프리셋은 모델이 유효한 JSON 객체만 반환하도록 추가 지시를 적용합니다.
+    json_instruction = (
+        "\n반드시 설명·마크다운 없이 유효한 JSON 객체만 반환하라."
+        if state.get("prompt_type") == "json"
+        else ""
+    )
     # 검색 근거 밖의 내용을 만들지 못하도록 제한한 프롬프트를 구성합니다.
-    prompt = f"아래 내부 근거만 사용해 답하라. 근거에 없으면 확인할 수 없다고 답하라.\n질문: {state['message']}\n\n{rag['context']}"
+    prompt = (
+        f"{system_prompt}\n\n"
+        f"아래 내부 근거만 사용해 답하라. 근거에 없으면 확인할 수 없다고 답하라."
+        f"{json_instruction}\n"
+        f"수행 지시문: {custom_instruction}\n"
+        f"질문: {state['message']}\n\n"
+        f"[내부 근거]\n{rag['context']}"
+    )
     # 모델을 호출해 답변을 생성합니다.
     answer = extract_text(llm.invoke(prompt))
     # 답변, 출처, 실행 추적을 상태에 추가합니다.
-    return {**state, "answer": answer, "sources": rag["sources"], "trace": _trace(state, "RAG", f"근거 {len(rag['sources'])}개 검색")}
+    return {
+        **state,
+        "answer": answer,
+        "sources": rag["sources"],
+        "trace": _trace(
+            state,
+            "RAG",
+            f"근거 {len(rag['sources'])}개 검색 / prompt_type={state.get('prompt_type', 'basic')}",
+        )
+    }
 
 
 def a2a_node(state: WorkflowState) -> WorkflowState:
     """선택된 전문 에이전트에 질문을 위임합니다."""
     # 분류 단계에서 정한 전문 에이전트를 호출합니다.
-    result = invoke_specialist(state["target_agent"], state["message"], state["provider"])
+    result = invoke_specialist(
+        state["target_agent"],
+        state["message"],
+        state["provider"],
+        system_prompt=state.get("system_prompt", ""),
+        custom_instruction=state.get("custom_instruction", ""),
+        temperature=state.get("temperature", 0.2),
+        top_p=state.get("top_p", 1.0),
+        prompt_type=state.get("prompt_type", "basic"),
+    )
     # 전문 에이전트 응답을 현재 상태에 병합합니다.
-    return {**state, "answer": str(result.get("answer", "")), "sources": result.get("sources", []), "trace": _trace(state, "A2A", f"{state['target_agent']} 위임 완료")}
+    return {
+        **state,
+        "answer": str(result.get("answer", "")),
+        "sources": result.get("sources", []),
+        "trace": _trace(
+            state,
+            "A2A",
+            f"{state['target_agent']} 위임 완료 / prompt_type={state.get('prompt_type', 'basic')}",
+        )
+    }
 
 
 def mcp_node(state: WorkflowState) -> WorkflowState:
@@ -119,9 +192,26 @@ def mcp_node(state: WorkflowState) -> WorkflowState:
 def react_node(state: WorkflowState) -> WorkflowState:
     """ReAct 에이전트가 필요한 도구를 자율 선택하도록 실행합니다."""
     # 질문, 공급자, 대화 스레드를 전달해 ReAct 루프를 실행합니다.
-    answer = run_react(state["message"], state["provider"], state["thread_id"])
+    answer = run_react(
+        state["message"],
+        state["provider"],
+        state["thread_id"],
+        system_prompt=state.get("system_prompt", ""),
+        custom_instruction=state.get("custom_instruction", ""),
+        temperature=state.get("temperature", 0.2),
+        top_p=state.get("top_p", 1.0),
+        prompt_type=state.get("prompt_type", "basic"),
+    )
     # 최종 답변과 실행 추적을 상태에 추가합니다.
-    return {**state, "answer": answer, "trace": _trace(state, "ReAct", "도구 선택 및 관찰 루프 완료")}
+    return {
+        **state,
+        "answer": answer,
+        "trace": _trace(
+            state,
+            "ReAct",
+            f"도구 선택 및 관찰 루프 완료 / prompt_type={state.get('prompt_type', 'basic')}"
+        )
+    }
 
 
 def route_after_classify(state: WorkflowState) -> str:

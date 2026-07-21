@@ -21,17 +21,50 @@ AGENT_CARDS = [
 ]
 
 
-def _llm_answer(prompt: str, provider: str) -> str:
+def _llm_answer(
+        prompt: str,
+        provider: str,
+        system_prompt: str = "",
+        custom_instruction: str = "",
+        temperature: float = 0.2,
+        top_p: float = 1.0,
+        prompt_type: str = "basic",
+) -> str:
     """전문 에이전트용 공통 LLM 호출을 실행합니다."""
     # 선택한 공급자의 모델을 생성합니다.
-    llm = get_chat(provider=provider, temperature=0.2)
+    llm = get_chat(
+        provider=provider,
+        temperature=temperature,
+        top_p=top_p,
+    )
+    # JSON 프리셋일 때 유효한 JSON 객체만 응답하도록 지시합니다.
+    json_instruction = (
+        "\n설명·마크다운 없이 유효한 JSON 객체만 반환하라."
+        if prompt_type == "json"
+        else ""
+    )
+    # 사용자 System Prompt와 수행 지시문을 기존 전문 프롬프트 앞에 결합합니다.
+    final_prompt = (
+        f"[사용자 System Prompt]\n{system_prompt.strip()}\n\n"
+        f"[사용자 수행 지시문]\n{custom_instruction.strip()}\n\n"
+        f"{prompt}{json_instruction}"
+    )
     # 프롬프트를 모델에 전달합니다.
-    response = llm.invoke(prompt)
+    response = llm.invoke(final_prompt)
     # 공급자별 응답 객체를 일반 문자열로 반환합니다.
     return extract_text(response)
 
 
-def invoke_specialist(agent_name: str, message: str, provider: str) -> dict[str, object]:
+def invoke_specialist(
+        agent_name: str,
+        message: str,
+        provider: str,
+        system_prompt: str = "",
+        custom_instruction: str = "",
+        temperature: float = 0.2,
+        top_p: float = 1.0,
+        prompt_type: str = "basic",
+) -> dict[str, object]:
     """지정한 전문 에이전트에 메시지를 위임하고 구조화된 결과를 반환합니다."""
     # 월 문자열이 메시지에 포함되었는지 단순 정규식으로 추출합니다.
     import re
@@ -47,21 +80,44 @@ def invoke_specialist(agent_name: str, message: str, provider: str) -> dict[str,
     if agent_name == "report-writer-agent":
         facts = load_facts_for_month(month) if month else load_facts()
         chart_path = make_category_chart(facts)
-        body = write_report_with_fallback(facts)
+        body = write_report_with_fallback(
+            facts,
+            system_prompt=system_prompt,
+            custom_instruction=custom_instruction,
+            temperature=temperature,
+            top_p=top_p,
+            prompt_type=prompt_type,
+        )
         report_path = save_report(facts, add_chart_to_report(body, chart_path), filename=f"monthly_sales_{facts['month']}_with_chart.md")
         return {"agent": agent_name, "answer": body, "report": report_path.name, "chart": chart_path.name}
     # 내부 지식 에이전트는 RAG 검색 결과를 근거로 답변합니다.
     if agent_name == "knowledge-agent":
         rag = search_knowledge(message, provider)
         prompt = f"아래 근거만 사용해 질문에 답하라. 근거에 없으면 확인할 수 없다고 말하라.\n질문: {message}\n\n{rag['context']}"
-        answer = _llm_answer(prompt, provider)
+        answer = _llm_answer(
+            prompt,
+            provider,
+            system_prompt,
+            custom_instruction,
+            temperature,
+            top_p,
+            prompt_type,
+        )
         return {"agent": agent_name, "answer": answer, "sources": rag["sources"]}
     # 전략 에이전트는 매출 facts와 RAG 근거를 함께 사용해 실행 제언을 작성합니다.
     if agent_name == "strategy-agent":
         facts = load_facts_for_month(month) if month else load_facts()
         rag = search_knowledge(message, provider)
         prompt = f"확정 수치와 내부 근거만 사용해 실행 가능한 경영 제언을 작성하라. 숫자를 만들지 마라.\n[수치]\n{format_facts(facts)}\n\n[내부 근거]\n{rag['context']}\n\n[요청]\n{message}"
-        answer = _llm_answer(prompt, provider)
+        answer = _llm_answer(
+            prompt,
+            provider,
+            system_prompt,
+            custom_instruction,
+            temperature,
+            top_p,
+            prompt_type,
+        )
         return {"agent": agent_name, "answer": answer, "facts": facts, "sources": rag["sources"]}
     # 등록되지 않은 에이전트명은 명확한 오류로 처리합니다.
     raise ValueError(f"등록되지 않은 A2A 에이전트입니다: {agent_name}")

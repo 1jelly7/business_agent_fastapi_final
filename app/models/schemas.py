@@ -12,6 +12,37 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, description="분석하거나 실행할 사용자 질문")
     provider: Literal["openai", "gemini"] = Field(default="openai", description="사용할 LLM 공급자")
     thread_id: str = Field(default="business-session", min_length=1, description="멀티턴 대화 구분 값")
+    # UI 프리셋 식별값을 수신해 실행 추적과 프롬프트 비교에 사용합니다.
+    prompt_type: Literal["basic", "expert", "friendly", "step_by_step", "json"] = Field(
+        default="basic",
+        description="선택한 프롬프트 유형",
+    )
+    # 사용자가 자동 입력된 프롬프트를 편집한 최종 System Prompt를 수신합니다.
+    system_prompt: str = Field(
+        default="",
+        max_length=4000,
+        description="사용자 지정 System Prompt",
+    )
+    # System Prompt와 별개로 현재 요청에 적용할 수행 지시문을 수신합니다.
+    custom_instruction: str = Field(
+        default="",
+        max_length=4000,
+        description="사용자 지정 수행 지시문",
+    )
+    # Temperature 실습값을 모델이 허용하는 범위에서 검증합니다.
+    temperature: float = Field(
+        default=0.2,
+        ge=0.0,
+        le=2.0,
+        description="생성 다양성 제어값",
+    )
+    # Top_p 실습값을 확률 범위에서 검증합니다.
+    top_p: float = Field(
+        default=1.0,
+        gt=0.0,
+        le=1.0,
+        description="누적 확률 샘플링 제어값",
+    )
 
 
 class ToolCallRequest(BaseModel):
